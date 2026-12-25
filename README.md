@@ -13,19 +13,44 @@ Inspired by [arr-scripts](https://github.com/RandomNinjaAtk/arr-scripts).
 
 ## How to install
 
+`janitarr.sh` handles Linux (Docker or bare-metal); `janitarr.ps1` handles Windows.
+
+### Docker (LinuxServer Radarr / Sonarr containers)
+
 Run this once inside each *arr container (Radarr, Radarr-4k and Sonarr):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kftar/janitarr/main/janitarr_init.bash | bash
+curl -fsSL https://raw.githubusercontent.com/kftar/janitarr/main/janitarr.sh | bash
 ```
 
-The script detects which app it is, installs what it needs, and keeps itself up to date
-automatically from then on. Nothing else to do.
+It detects that it is running in a container, installs the cleaner plus a boot hook that
+keeps it up to date, and then you just restart the container.
+
+### Linux (bare-metal, systemd)
+
+Requires Python 3 and systemd. Run as root, once per arr config folder:
+
+```bash
+sudo bash janitarr.sh --config-dir /path/to/arr/config
+```
+
+This installs a systemd service + timer (fires every 15 minutes by default).
+
+### Windows (Task Scheduler)
+
+Requires Python 3. Run in an Administrator PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\janitarr.ps1 -ConfigDir "C:\ProgramData\Radarr"
+```
+
+This registers a scheduled task that runs the cleaner every 15 minutes.
 
 ## How to use (parameters)
 
-The settings are in `/config/import-blocked-cleaner.conf`. Edit the values, then restart
-the container for them to take effect.
+The settings are in `import-blocked-cleaner.conf` in your arr config folder
+(`/config/import-blocked-cleaner.conf` in Docker). Edit the values, then restart the
+container / re-run the installer for them to take effect.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -40,5 +65,8 @@ the container for them to take effect.
 | `importBlockedCleanerStates` | `importPending,importBlocked,downloading` | Which queue states count as "stuck". Leave as-is unless you know you need to change it. |
 | `importBlockedCleanerStatuses` | `warning,error` | Which queue statuses count as "stuck". Leave as-is unless you know you need to change it. |
 
-Logs are written to `/config/logs/ImportBlockedCleaner.log`, rotated daily, and the last
-5 copies are kept.
+Logs are written to `logs/ImportBlockedCleaner.log` inside your arr config folder,
+rotated daily, and the last 5 copies are kept.
+
+In Docker, `importBlockedCleanerScriptInterval` controls how often it runs. On bare-metal
+and Windows the schedule is set by the systemd timer / scheduled task at install time.
