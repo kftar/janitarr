@@ -40,5 +40,5 @@ the container for them to take effect.
 | `importBlockedCleanerStates` | `importPending,importBlocked,downloading` | Which queue states count as "stuck". Leave as-is unless you know you need to change it. |
 | `importBlockedCleanerStatuses` | `warning,error` | Which queue statuses count as "stuck". Leave as-is unless you know you need to change it. |
 
-Logs are written to `/config/logs/ImportBlockedCleaner.log` and are cleared on each
-container restart.
+Logs are written to `/config/logs/ImportBlockedCleaner.log`, rotated daily, and the last
+5 copies are kept.

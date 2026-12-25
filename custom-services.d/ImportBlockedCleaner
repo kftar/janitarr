@@ -8,7 +8,7 @@
 #   /config/custom-services.d/ImportBlockedCleaner     this service (s6 runs it at boot)
 #   /config/scripts/ImportBlockedCleaner.py            helper (python 3, stdlib only)
 #   /config/import-blocked-cleaner.conf                optional settings (defaults below)
-#   /config/logs/ImportBlockedCleaner.log              log (overwritten on each arr restart)
+#   /config/logs/ImportBlockedCleaner.log              log (rotated daily, last 5 copies kept)
 #
 # Reads ApiKey / Port / UrlBase from /config/config.xml, so it works with new
 # Radarr/Sonarr images as long as they keep the LinuxServer custom-services.d
@@ -21,6 +21,8 @@ CONF_FILE="/config/import-blocked-cleaner.conf"
 HELPER="/config/scripts/ImportBlockedCleaner.py"
 LOG_DIR="/config/logs"
 LOG_FILE="${LOG_DIR}/ImportBlockedCleaner.log"
+LOG_STAMP="${LOG_DIR}/.ImportBlockedCleaner.log.date"
+LOG_KEEP=5
 
 log() {
     local line
@@ -28,6 +30,22 @@ log() {
     echo "$line"
     [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
     printf '%s\n' "$line" >> "$LOG_FILE" 2>/dev/null
+}
+
+rotateLogDaily() {
+    [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
+    local today last i
+    today="$(date '+%Y-%m-%d')"
+    last="$(cat "$LOG_STAMP" 2>/dev/null)"
+    [ "$last" = "$today" ] && return 0
+    if [ -f "$LOG_FILE" ]; then
+        rm -f "${LOG_FILE}.${LOG_KEEP}" 2>/dev/null
+        for ((i = LOG_KEEP - 1; i >= 1; i--)); do
+            [ -f "${LOG_FILE}.${i}" ] && mv -f "${LOG_FILE}.${i}" "${LOG_FILE}.$((i + 1))" 2>/dev/null
+        done
+        mv -f "$LOG_FILE" "${LOG_FILE}.1" 2>/dev/null
+    fi
+    printf '%s\n' "$today" > "$LOG_STAMP" 2>/dev/null
 }
 
 loadConfig() {
@@ -84,11 +102,8 @@ ensurePython3() {
     command -v python3 >/dev/null 2>&1
 }
 
-# start with a fresh log every time the container (arr) starts
-[ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
-: > "$LOG_FILE" 2>/dev/null
-
 while true; do
+    rotateLogDaily
     loadConfig
 
     if [ "$enableImportBlockedCleaner" != "true" ]; then
