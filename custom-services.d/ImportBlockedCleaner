@@ -57,7 +57,7 @@ loadConfig() {
     importBlockedCleanerRemoveAndBlocklist="true"
     importBlockedCleanerDryRun="false"
     importBlockedCleanerCompletedDir="/media/nzbdav/rclone/completed-symlinks"
-    importBlockedCleanerMaxFilenameLength="180"
+    importBlockedCleanerMaxFilenameLength="90"
     importBlockedCleanerSmallVideoPercent="50"
     if [ -f "$CONF_FILE" ]; then
         # shellcheck disable=SC1090

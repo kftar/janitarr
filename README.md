@@ -38,7 +38,7 @@ the container for them to take effect.
 | `importBlockedCleanerRemoveAndBlocklist` | `true` | If fixing fails, remove and blocklist the download. Set `false` to leave it in the queue. |
 | `importBlockedCleanerDryRun` | `false` | Test mode: only write to the log, change nothing. |
 | `importBlockedCleanerCompletedDir` | `/media/nzbdav/rclone/completed-symlinks` | Folder where your completed downloads are visible. |
-| `importBlockedCleanerMaxFilenameLength` | `180` | Rename video files with names longer than this. |
+| `importBlockedCleanerMaxFilenameLength` | `90` | Rename video files with names longer than this. |
 | `importBlockedCleanerSmallVideoPercent` | `50` | Delete extra video files smaller than this % of the largest video file. |
 | `importBlockedCleanerStates` | `importPending,importBlocked,downloading` | Which queue states count as "stuck". Leave as-is unless you know you need to change it. |
 | `importBlockedCleanerStatuses` | `warning,error` | Which queue statuses count as "stuck". Leave as-is unless you know you need to change it. |
