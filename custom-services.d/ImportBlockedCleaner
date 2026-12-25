@@ -8,7 +8,7 @@
 #   /config/custom-services.d/ImportBlockedCleaner     this service (s6 runs it at boot)
 #   /config/scripts/ImportBlockedCleaner.py            helper (python 3, stdlib only)
 #   /config/import-blocked-cleaner.conf                optional settings (defaults below)
-#   /config/logs/ImportBlockedCleaner.log              log (rotated at 1 MiB)
+#   /config/logs/ImportBlockedCleaner.log              log (overwritten on each arr restart)
 #
 # Reads ApiKey / Port / UrlBase from /config/config.xml, so it works with new
 # Radarr/Sonarr images as long as they keep the LinuxServer custom-services.d
@@ -21,7 +21,6 @@ CONF_FILE="/config/import-blocked-cleaner.conf"
 HELPER="/config/scripts/ImportBlockedCleaner.py"
 LOG_DIR="/config/logs"
 LOG_FILE="${LOG_DIR}/ImportBlockedCleaner.log"
-MAX_LOG_KB=1024
 
 log() {
     local line
@@ -29,13 +28,6 @@ log() {
     echo "$line"
     [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
     printf '%s\n' "$line" >> "$LOG_FILE" 2>/dev/null
-}
-
-rotateLog() {
-    [ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
-    if [ -f "$LOG_FILE" ] && [ "$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)" -gt $((MAX_LOG_KB * 1024)) ]; then
-        mv -f "$LOG_FILE" "${LOG_FILE}.1" 2>/dev/null
-    fi
 }
 
 loadConfig() {
@@ -92,8 +84,11 @@ ensurePython3() {
     command -v python3 >/dev/null 2>&1
 }
 
+# start with a fresh log every time the container (arr) starts
+[ -d "$LOG_DIR" ] || mkdir -p "$LOG_DIR" 2>/dev/null
+: > "$LOG_FILE" 2>/dev/null
+
 while true; do
-    rotateLog
     loadConfig
 
     if [ "$enableImportBlockedCleaner" != "true" ]; then
