@@ -22,11 +22,17 @@ video file for the series/episodes from the queue record or the grab history)
 and only when that does not make the item leave the queue it removes the item
 from the download client and blocklists it.
 
+Items reported as "not an upgrade of existing" are instead imported by copying
+the new video file(s) next to the existing one(s) (both copies kept), then
+removed from the download client without blocklisting.
+
 Only the Python standard library is used.
 """
 
 import json
 import os
+import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -43,6 +49,25 @@ _dir_cache = {}
 
 def out(msg):
     print(msg, flush=True)
+
+
+_NOT_UPGRADE_RE = re.compile(r"not an? upgrade for existing", re.IGNORECASE)
+
+
+def is_not_upgrade(rec):
+    text = json.dumps(rec.get("statusMessages") or [], ensure_ascii=False)
+    text += " " + (rec.get("errorMessage") or "")
+    return bool(_NOT_UPGRADE_RE.search(text))
+
+
+def unique_path(dest_dir, filename):
+    base, ext = os.path.splitext(filename)
+    candidate = os.path.join(dest_dir, filename)
+    n = 2
+    while os.path.exists(candidate):
+        candidate = os.path.join(dest_dir, "%s - %d%s" % (base, n, ext))
+        n += 1
+    return candidate
 
 
 class Arr:
@@ -179,6 +204,17 @@ def list_video_files(folder):
                 videos.append((p, sz))
     videos.sort(key=lambda x: x[1], reverse=True)
     return videos
+
+
+def main_videos(videos, small_pct):
+    if not videos:
+        return []
+    largest_sz = videos[0][1]
+    kept = [videos[0]]
+    for p, sz in videos[1:]:
+        if largest_sz <= 0 or sz * 100 >= largest_sz * small_pct:
+            kept.append((p, sz))
+    return kept
 
 
 def cleanup_folder(videos, rename_base, dry_run, max_fn_len, small_pct):
@@ -462,6 +498,96 @@ def attempt_fix(arr, rec, opts):
     return manual_import(arr, qid, download_id, cand, target)
 
 
+def keep_both(arr, rec, opts):
+    """Import a 'not an upgrade' release while keeping the existing files."""
+    qid = rec.get("id")
+    title = rec.get("title") or ""
+    download_id = rec.get("downloadId") or ""
+    series_id = rec.get("seriesId") or arr.history_series_id(download_id)
+    series = arr.series(series_id) if series_id else None
+    if not series or not series.get("path"):
+        out("%s (%s) :: not-upgrade: cannot resolve series folder" % (qid, title))
+        return False
+    folder = rec.get("outputPath") or ""
+    if not folder or not os.path.isdir(folder):
+        folder = find_completed_folder(opts["completed_dir"], title) or ""
+    if not folder or not os.path.isdir(folder):
+        out(
+            "%s (%s) :: not-upgrade: no completed folder found for '%s'"
+            % (qid, title, title_without_nzb(title))
+        )
+        return False
+
+    season = rec.get("seasonNumber")
+    dest_dir = ""
+    try:
+        episodes = arr.call("episode", {"seriesId": series_id}) or []
+    except RuntimeError:
+        episodes = []
+    fid = None
+    for e in episodes:
+        if season is not None and e.get("seasonNumber") != season:
+            continue
+        if e.get("hasFile") and e.get("episodeFileId"):
+            fid = e.get("episodeFileId")
+            break
+    if fid:
+        try:
+            ef = arr.call("episodefile/%s" % fid)
+            if isinstance(ef, dict) and ef.get("path"):
+                dest_dir = os.path.dirname(ef["path"])
+        except RuntimeError:
+            pass
+    if not dest_dir:
+        if season is not None:
+            dest_dir = os.path.join(series["path"], "Season %d" % int(season))
+        else:
+            dest_dir = series["path"]
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+    except OSError as exc:
+        out("%s (%s) :: not-upgrade: cannot create %s: %s" % (qid, title, dest_dir, exc))
+        return False
+
+    videos = main_videos(list_video_files(folder), opts["small_pct"])
+    if not videos:
+        out("%s (%s) :: not-upgrade: no video files found in folder" % (qid, title))
+        return False
+    copies = [(src, unique_path(dest_dir, os.path.basename(src))) for src, _ in videos]
+    if opts["dry_run"]:
+        for src, dest in copies:
+            out(
+                "%s (%s) :: DRY-RUN :: would copy %s -> %s (keeping existing files)"
+                % (qid, title, src, dest)
+            )
+        return False
+    copied = 0
+    for src, dest in copies:
+        try:
+            shutil.copy2(src, dest)
+            out("%s (%s) :: copied second copy to %s" % (qid, title, dest))
+            copied += 1
+        except OSError as exc:
+            out("%s (%s) :: ERROR copying %s -> %s: %s" % (qid, title, src, dest, exc))
+    if not copied:
+        return False
+    try:
+        arr.call(
+            "queue/%s" % qid,
+            {
+                "removeFromClient": "true",
+                "blocklist": "false",
+                "skipRedownload": "true",
+                "changeCategory": "false",
+            },
+            method="DELETE",
+        )
+        out("%s (%s) :: removed from queue (not blocklisted)" % (qid, title))
+    except RuntimeError as exc:
+        out("%s (%s) :: ERROR removing item: %s" % (qid, title, exc))
+    return True
+
+
 def process(arr, rec, opts):
     qid = rec.get("id")
     title = rec.get("title") or ""
@@ -475,6 +601,13 @@ def process(arr, rec, opts):
             rec.get("trackedDownloadState"),
         )
     )
+    if opts["try_fix"] and is_not_upgrade(rec):
+        out("%s (%s) :: 'not an upgrade of existing' - keeping both copies" % (qid, title))
+        if keep_both(arr, rec, opts):
+            out("%s (%s) :: FIXED :: second copy kept, item removed from queue" % (qid, title))
+        else:
+            out("%s (%s) :: not-upgrade handling did not complete - leaving in queue" % (qid, title))
+        return
     fixed = False
     if opts["try_fix"]:
         fixed = attempt_fix(arr, rec, opts)

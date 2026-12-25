@@ -9,6 +9,9 @@ cannot be imported (for example "found multiple movies/series"). For each stuck 
 it tries to fix the problem automatically; if it cannot fix it, it removes the download
 and blocklists it so it is not downloaded again.
 
+If a download is "not an upgrade of existing", it is copied next to the file you already
+have instead — both copies are kept so you can pick the one you want in your media server.
+
 Inspired by [arr-scripts](https://github.com/RandomNinjaAtk/arr-scripts).
 
 ## How to install

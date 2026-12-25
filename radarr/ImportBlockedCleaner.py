@@ -22,11 +22,17 @@ video file for the movie from the queue record or the grab history) and only
 when that does not make the item leave the queue it removes the item from the
 download client and blocklists it.
 
+Items reported as "not an upgrade of existing" are instead imported by copying
+the new video file next to the existing one (both copies kept), then removed
+from the download client without blocklisting.
+
 Only the Python standard library is used.
 """
 
 import json
 import os
+import re
+import shutil
 import sys
 import time
 import urllib.error
@@ -43,6 +49,39 @@ _dir_cache = {}
 
 def out(msg):
     print(msg, flush=True)
+
+
+_NOT_UPGRADE_RE = re.compile(r"not an? upgrade for existing", re.IGNORECASE)
+
+
+def is_not_upgrade(rec):
+    text = json.dumps(rec.get("statusMessages") or [], ensure_ascii=False)
+    text += " " + (rec.get("errorMessage") or "")
+    return bool(_NOT_UPGRADE_RE.search(text))
+
+
+def unique_path(dest_dir, filename):
+    base, ext = os.path.splitext(filename)
+    candidate = os.path.join(dest_dir, filename)
+    n = 2
+    while os.path.exists(candidate):
+        candidate = os.path.join(dest_dir, "%s - %d%s" % (base, n, ext))
+        n += 1
+    return candidate
+
+
+def list_video_files(folder):
+    videos = []
+    for root, _dirs, files in os.walk(folder):
+        for fn in files:
+            if os.path.splitext(fn)[1].lower() in VIDEO_EXTS:
+                p = os.path.join(root, fn)
+                try:
+                    videos.append((p, os.path.getsize(p)))
+                except OSError:
+                    videos.append((p, 0))
+    videos.sort(key=lambda x: x[1], reverse=True)
+    return videos
 
 
 class Arr:
@@ -343,6 +382,60 @@ def attempt_fix(arr, rec, opts):
     return manual_import(arr, qid, folder, download_id, movie_id, target)
 
 
+def keep_both(arr, rec, opts):
+    """Import a 'not an upgrade' release while keeping the existing file."""
+    qid = rec.get("id")
+    title = rec.get("title") or ""
+    download_id = rec.get("downloadId") or ""
+    movie_id = rec.get("movieId") or arr.history_movie_id(download_id)
+    movie = arr.movie(movie_id) if movie_id else None
+    dest_dir = (movie or {}).get("path")
+    if not dest_dir or not os.path.isdir(dest_dir):
+        out("%s (%s) :: not-upgrade: cannot resolve movie folder" % (qid, title))
+        return False
+    folder = find_completed_folder(opts["completed_dir"], title)
+    if not folder:
+        out(
+            "%s (%s) :: not-upgrade: no completed folder found for '%s'"
+            % (qid, title, title_without_nzb(title))
+        )
+        return False
+    videos = list_video_files(folder)
+    if not videos:
+        out("%s (%s) :: not-upgrade: no video files found in folder" % (qid, title))
+        return False
+    src = videos[0][0]
+    dest = unique_path(dest_dir, os.path.basename(src))
+    if opts["dry_run"]:
+        out(
+            "%s (%s) :: DRY-RUN :: would copy %s -> %s (keeping existing file)"
+            % (qid, title, src, dest)
+        )
+        return False
+    try:
+        shutil.copy2(src, dest)
+    except OSError as exc:
+        out("%s (%s) :: ERROR copying %s -> %s: %s" % (qid, title, src, dest, exc))
+        return False
+    out("%s (%s) :: copied second copy to %s (existing file kept)" % (qid, title, dest))
+    try:
+        arr.call(
+            "queue/%s" % qid,
+            {
+                "removeFromClient": "true",
+                "blocklist": "false",
+                "skipRedownload": "true",
+                "changeCategory": "false",
+            },
+            method="DELETE",
+        )
+        out("%s (%s) :: removed from queue (not blocklisted)" % (qid, title))
+    except RuntimeError as exc:
+        out("%s (%s) :: ERROR removing item: %s" % (qid, title, exc))
+        return False
+    return True
+
+
 def process(arr, rec, opts):
     qid = rec.get("id")
     title = rec.get("title") or ""
@@ -356,6 +449,13 @@ def process(arr, rec, opts):
             rec.get("trackedDownloadState"),
         )
     )
+    if opts["try_fix"] and is_not_upgrade(rec):
+        out("%s (%s) :: 'not an upgrade of existing' - keeping both copies" % (qid, title))
+        if keep_both(arr, rec, opts):
+            out("%s (%s) :: FIXED :: second copy kept, item removed from queue" % (qid, title))
+        else:
+            out("%s (%s) :: not-upgrade handling did not complete - leaving in queue" % (qid, title))
+        return
     fixed = False
     if opts["try_fix"]:
         fixed = attempt_fix(arr, rec, opts)
