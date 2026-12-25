@@ -11,8 +11,9 @@ Called by the ImportBlockedCleaner bash custom service with:
   argv[6]  tryFix                       "true"/"false"
   argv[7]  removeAndBlocklist           "true"/"false"
   argv[8]  dryRun                       "true"/"false"
-  argv[9]  maxFilenameLength            rename video basenames longer than this
-  argv[10] smallVideoPercent            delete video files smaller than this %
+  argv[9]  keepBoth                     keep both copies for not-upgrade items
+  argv[10] maxFilenameLength            rename video basenames longer than this
+  argv[11] smallVideoPercent            delete video files smaller than this %
                                         of the largest video file
 
 The completed download folder is taken from the arr queue record's outputPath.
@@ -419,15 +420,17 @@ def process(arr, rec, opts):
             rec.get("trackedDownloadState"),
         )
     )
-    if opts["try_fix"] and is_not_upgrade(rec):
-        out("%s (%s) :: 'not an upgrade of existing' - keeping both copies" % (qid, title))
-        if keep_both(arr, rec, opts):
-            out("%s (%s) :: FIXED :: second copy kept, item removed from queue" % (qid, title))
-        else:
-            out("%s (%s) :: not-upgrade handling did not complete - leaving in queue" % (qid, title))
-        return
     fixed = False
-    if opts["try_fix"]:
+    if is_not_upgrade(rec):
+        if opts["try_fix"] and opts["keep_both"]:
+            out("%s (%s) :: 'not an upgrade of existing' - keeping both copies" % (qid, title))
+            if keep_both(arr, rec, opts):
+                out("%s (%s) :: FIXED :: second copy kept, item removed from queue" % (qid, title))
+            else:
+                out("%s (%s) :: not-upgrade handling did not complete - leaving in queue" % (qid, title))
+            return
+        out("%s (%s) :: 'not an upgrade of existing' - keepBoth disabled, removing from queue" % (qid, title))
+    elif opts["try_fix"]:
         fixed = attempt_fix(arr, rec, opts)
     if fixed:
         out("%s (%s) :: FIXED :: import succeeded, item left the queue" % (qid, title))
@@ -458,21 +461,22 @@ def process(arr, rec, opts):
 
 
 def main(argv):
-    if len(argv) < 11:
+    if len(argv) < 12:
         out(
             "usage: ImportBlockedCleaner.py <arrUrl> <apiKey> <apiVersion> "
             "<states> <statuses> <tryFix> <removeAndBlocklist> <dryRun> "
-            "<maxFilenameLength> <smallVideoPercent>"
+            "<keepBoth> <maxFilenameLength> <smallVideoPercent>"
         )
         return 1
     (
         arr_url, api_key, api_ver, states_csv, statuses_csv, try_fix,
-        remove_and_block, dry_run, max_fn_len, small_pct,
-    ) = argv[1:11]
+        remove_and_block, dry_run, keep_both, max_fn_len, small_pct,
+    ) = argv[1:12]
     opts = {
         "try_fix": str(try_fix).lower() == "true",
         "remove_and_block": str(remove_and_block).lower() == "true",
         "dry_run": str(dry_run).lower() == "true",
+        "keep_both": str(keep_both).lower() == "true",
         "max_fn_len": int(max_fn_len),
         "small_pct": int(small_pct),
     }

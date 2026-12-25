@@ -9,9 +9,6 @@ cannot be imported (for example "found multiple movies/series"). For each stuck 
 it tries to fix the problem automatically; if it cannot fix it, it removes the download
 and blocklists it so it is not downloaded again.
 
-If a download is "not an upgrade of existing", it is copied next to the file you already
-have instead — both copies are kept so you can pick the one you want in your media server.
-
 Inspired by [arr-scripts](https://github.com/RandomNinjaAtk/arr-scripts).
 
 ## How to install
@@ -37,6 +34,7 @@ the container for them to take effect.
 | `importBlockedCleanerTryFix` | `true` | Try to fix the stuck download first. Set `false` to skip fixing. |
 | `importBlockedCleanerRemoveAndBlocklist` | `true` | If fixing fails, remove and blocklist the download. Set `false` to leave it in the queue. |
 | `importBlockedCleanerDryRun` | `false` | Test mode: only write to the log, change nothing. |
+| `importBlockedCleanerKeepBoth` | `true` | When a download is "not an upgrade of existing", keep both copies. Set `false` to remove and blocklist it instead. |
 | `importBlockedCleanerMaxFilenameLength` | `90` | Rename video files with names longer than this. |
 | `importBlockedCleanerSmallVideoPercent` | `50` | Delete extra video files smaller than this % of the largest video file. |
 | `importBlockedCleanerStates` | `importPending,importBlocked,downloading` | Which queue states count as "stuck". Leave as-is unless you know you need to change it. |
