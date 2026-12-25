@@ -6,5 +6,6 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 if [ ! -f /config/janitarr.py ]; then
     curl -fsSL "https://raw.githubusercontent.com/kftar/janitarr/main/janitarr.py" -o /config/janitarr.py 2>/dev/null || true
+    chown "$(stat -c '%u:%g' /config 2>/dev/null)" /config/janitarr.py 2>/dev/null || true
 fi
 exec python3 /config/janitarr.py --config-dir /config --service

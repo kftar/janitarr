@@ -22,6 +22,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True
+
 SCRIPT_NAME = "ImportBlockedCleaner"
 SCRIPT_VERSION = "3.0"
 LOG_KEEP = 5
@@ -46,7 +48,31 @@ class Logger:
         self.log_dir = os.path.join(config_dir, "logs")
         self.log_file = os.path.join(self.log_dir, "ImportBlockedCleaner.log")
         self.stamp_file = os.path.join(self.log_dir, ".ImportBlockedCleaner.log.date")
+        self._owner = None
+        try:
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                st = os.stat(config_dir)
+                self._owner = (st.st_uid, st.st_gid)
+        except OSError:
+            self._owner = None
         self.rotate()
+
+    def _fix_owner(self, path):
+        if not self._owner:
+            return
+        try:
+            os.chown(path, self._owner[0], self._owner[1])
+        except OSError:
+            pass
+
+    def _chown_all(self):
+        if not self._owner:
+            return
+        self._fix_owner(self.log_dir)
+        self._fix_owner(self.stamp_file)
+        self._fix_owner(self.log_file)
+        for i in range(1, LOG_KEEP + 1):
+            self._fix_owner("%s.%d" % (self.log_file, i))
 
     def rotate(self):
         try:
@@ -61,6 +87,7 @@ class Logger:
         except OSError:
             pass
         if last == today:
+            self._chown_all()
             return
         try:
             if os.path.isfile(self.log_file):
@@ -76,6 +103,7 @@ class Logger:
                 f.write(today + "\n")
         except OSError:
             pass
+        self._chown_all()
 
     def log(self, msg):
         line = "%s :: %s :: %s :: %s" % (
@@ -90,6 +118,8 @@ class Logger:
             os.makedirs(self.log_dir, exist_ok=True)
             with open(self.log_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
+            self._fix_owner(self.log_dir)
+            self._fix_owner(self.log_file)
         except OSError:
             pass
 

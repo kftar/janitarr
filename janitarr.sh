@@ -55,6 +55,19 @@ fetch() {
     fi
 }
 
+fix_owner() {
+    # chown the given paths to the owner of the config dir (so files match the arr user)
+    local dir="$1"; shift
+    [ "$(id -u)" -eq 0 ] || return 0
+    local owner
+    owner="$(stat -c '%u:%g' "$dir" 2>/dev/null)" || return 0
+    [ -n "$owner" ] || return 0
+    local p
+    for p in "$@"; do
+        [ -e "$p" ] && chown "$owner" "$p" 2>/dev/null || true
+    done
+}
+
 detect_app() {
     local dir="$1"
     if [ -f "$dir/sonarr.db" ]; then echo sonarr; return 0; fi
@@ -90,6 +103,7 @@ install_files() {
     local dir="$1" app="$2"
     fetch "janitarr.py" "$dir/janitarr.py" 0755
     fetch "$app/ImportBlockedCleaner.py" "$dir/scripts/ImportBlockedCleaner.py" 0755
+    rm -rf "$dir/scripts/__pycache__" 2>/dev/null || true
     if [ ! -f "$dir/import-blocked-cleaner.conf" ]; then
         fetch "import-blocked-cleaner.conf" "$dir/import-blocked-cleaner.conf" 0644
     else
@@ -109,6 +123,10 @@ install_docker() {
     install_files "$dir" "$app"
     fetch "custom-services.d/ImportBlockedCleaner" "$dir/custom-services.d/ImportBlockedCleaner" 0755
     fetch "janitarr_init.bash" "$dir/custom-cont-init.d/janitarr_init.bash" 0755
+    fix_owner "$dir" "$dir/janitarr.py" "$dir/scripts/ImportBlockedCleaner.py" \
+        "$dir/import-blocked-cleaner.conf" \
+        "$dir/custom-services.d/ImportBlockedCleaner" \
+        "$dir/custom-cont-init.d/janitarr_init.bash"
     log "done - restart the container to start the service"
 }
 
@@ -125,6 +143,8 @@ install_baremetal() {
     log "bare-metal install: app=$app config=$dir"
 
     install_files "$dir" "$app"
+    fix_owner "$dir" "$dir/janitarr.py" "$dir/scripts/ImportBlockedCleaner.py" \
+        "$dir/import-blocked-cleaner.conf"
 
     local name interval unit
     name="$(basename "$dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
