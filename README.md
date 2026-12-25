@@ -1,0 +1,2 @@
+# janitarr
+Janitor for *arr
