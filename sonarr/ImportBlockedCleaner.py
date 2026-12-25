@@ -11,10 +11,11 @@ Called by the ImportBlockedCleaner bash custom service with:
   argv[6]  tryFix                       "true"/"false"
   argv[7]  removeAndBlocklist           "true"/"false"
   argv[8]  dryRun                       "true"/"false"
-  argv[9]  completedDir                 nzbdav completed-symlinks dir
-  argv[10] maxFilenameLength            rename video basenames longer than this
-  argv[11] smallVideoPercent            delete video files smaller than this %
+  argv[9]  maxFilenameLength            rename video basenames longer than this
+  argv[10] smallVideoPercent            delete video files smaller than this %
                                         of the largest video file
+
+The completed download folder is taken from the arr queue record's outputPath.
 
 For every matching queue item it first tries to repair the download (delete
 small extra video files, rename over-long file names, manual-import the kept
@@ -43,8 +44,6 @@ VIDEO_EXTS = {
     ".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".m2ts",
     ".mpg", ".mpeg", ".flv", ".webm", ".vob", ".iso", ".divx", ".3gp", ".ogm",
 }
-
-_dir_cache = {}
 
 
 def out(msg):
@@ -149,40 +148,11 @@ class Arr:
             return None
 
 
-def listdir_cached(path):
-    if path not in _dir_cache:
-        try:
-            _dir_cache[path] = sorted(os.listdir(path))
-        except OSError:
-            _dir_cache[path] = []
-    return _dir_cache[path]
-
-
-def title_without_nzb(title):
-    t = (title or "").strip()
-    if t.lower().endswith(".nzb"):
-        t = t[:-4]
-    return t
-
-
-def find_completed_folder(completed_dir, title):
-    if not completed_dir or not os.path.isdir(completed_dir):
-        return None
-    name = title_without_nzb(title)
-    if not name:
-        return None
-    cats = listdir_cached(completed_dir)
-    for c in cats:
-        p = os.path.join(completed_dir, c, name)
-        if os.path.isdir(p):
-            return p
-    lower = name.lower()
-    for c in cats:
-        cp = os.path.join(completed_dir, c)
-        for d in listdir_cached(cp):
-            if d.lower() == lower:
-                return os.path.join(cp, d)
-    return None
+def completed_folder(rec):
+    folder = rec.get("outputPath") or ""
+    if folder and os.path.isdir(folder):
+        return folder
+    return ""
 
 
 def sanitize_name(text):
@@ -408,13 +378,11 @@ def attempt_fix(arr, rec, opts):
     else:
         out("%s (%s) :: no series id in queue record or grab history" % (qid, title))
 
-    folder = rec.get("outputPath") or ""
-    if not folder or not os.path.isdir(folder):
-        folder = find_completed_folder(opts["completed_dir"], title) or ""
-    if not folder or not os.path.isdir(folder):
+    folder = completed_folder(rec)
+    if not folder:
         out(
-            "%s (%s) :: no completed folder found for '%s' - cannot fix locally"
-            % (qid, title, title_without_nzb(title))
+            "%s (%s) :: no completed folder from arr (outputPath missing) - cannot fix locally"
+            % (qid, title)
         )
         return False
     out("%s (%s) :: completed folder: %s" % (qid, title, folder))
@@ -508,13 +476,11 @@ def keep_both(arr, rec, opts):
     if not series or not series.get("path"):
         out("%s (%s) :: not-upgrade: cannot resolve series folder" % (qid, title))
         return False
-    folder = rec.get("outputPath") or ""
-    if not folder or not os.path.isdir(folder):
-        folder = find_completed_folder(opts["completed_dir"], title) or ""
-    if not folder or not os.path.isdir(folder):
+    folder = completed_folder(rec)
+    if not folder:
         out(
-            "%s (%s) :: not-upgrade: no completed folder found for '%s'"
-            % (qid, title, title_without_nzb(title))
+            "%s (%s) :: not-upgrade: no completed folder from arr (outputPath missing)"
+            % (qid, title)
         )
         return False
 
@@ -646,22 +612,21 @@ def process(arr, rec, opts):
 
 
 def main(argv):
-    if len(argv) < 12:
+    if len(argv) < 11:
         out(
             "usage: ImportBlockedCleaner.py <arrUrl> <apiKey> <apiVersion> "
             "<states> <statuses> <tryFix> <removeAndBlocklist> <dryRun> "
-            "<completedDir> <maxFilenameLength> <smallVideoPercent>"
+            "<maxFilenameLength> <smallVideoPercent>"
         )
         return 1
     (
         arr_url, api_key, api_ver, states_csv, statuses_csv, try_fix,
-        remove_and_block, dry_run, completed_dir, max_fn_len, small_pct,
-    ) = argv[1:12]
+        remove_and_block, dry_run, max_fn_len, small_pct,
+    ) = argv[1:11]
     opts = {
         "try_fix": str(try_fix).lower() == "true",
         "remove_and_block": str(remove_and_block).lower() == "true",
         "dry_run": str(dry_run).lower() == "true",
-        "completed_dir": completed_dir,
         "max_fn_len": int(max_fn_len),
         "small_pct": int(small_pct),
     }

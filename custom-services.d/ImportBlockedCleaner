@@ -56,7 +56,6 @@ loadConfig() {
     importBlockedCleanerTryFix="true"
     importBlockedCleanerRemoveAndBlocklist="true"
     importBlockedCleanerDryRun="false"
-    importBlockedCleanerCompletedDir="/media/nzbdav/rclone/completed-symlinks"
     importBlockedCleanerMaxFilenameLength="90"
     importBlockedCleanerSmallVideoPercent="50"
     if [ -f "$CONF_FILE" ]; then
@@ -137,7 +136,7 @@ while true; do
         "$arrUrl" "$arrApiKey" "v3" \
         "$importBlockedCleanerStates" "$importBlockedCleanerStatuses" \
         "$importBlockedCleanerTryFix" "$importBlockedCleanerRemoveAndBlocklist" \
-        "$importBlockedCleanerDryRun" "$importBlockedCleanerCompletedDir" \
+        "$importBlockedCleanerDryRun" \
         "$importBlockedCleanerMaxFilenameLength" "$importBlockedCleanerSmallVideoPercent" 2>&1 |
         while IFS= read -r line; do
             log "$line"
